@@ -21,7 +21,9 @@ job = {
     "WorkingDirectory": folder,
     "StartInterval": 60,
     "RunAtLoad": True,
-    "ProcessType": "Background",
+    # Not "Background": macOS then stretches the 2 ms pauses between packets to about 50 ms,
+    # and an upload takes four minutes instead of twelve seconds.
+    "ProcessType": "Interactive",
     "StandardOutPath": "/dev/null",
     "StandardErrorPath": str(Path.home() / ".local/state/rt75-usage/log"),
 }
