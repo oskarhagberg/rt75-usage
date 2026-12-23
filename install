@@ -1,0 +1,41 @@
+#!/bin/bash
+# Installs the job that updates the keyboard. Safe to run again.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+label=io.github.oskarhagberg.rt75-usage
+plist="$HOME/Library/LaunchAgents/$label.plist"
+
+command -v uv >/dev/null || { echo "uv is required: https://docs.astral.sh/uv/" >&2; exit 1; }
+uv sync --frozen --no-dev
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/state/rt75-usage"
+
+.venv/bin/python - "$label" "$PWD" "$plist" <<'PY'
+import plistlib, sys
+from pathlib import Path
+
+label, folder, plist = sys.argv[1:]
+job = {
+    "Label": label,
+    "ProgramArguments": [f"{folder}/.venv/bin/python", f"{folder}/run.py"],
+    "WorkingDirectory": folder,
+    "StartInterval": 60,
+    "RunAtLoad": True,
+    "ProcessType": "Background",
+    "StandardOutPath": "/dev/null",
+    "StandardErrorPath": str(Path.home() / ".local/state/rt75-usage/log"),
+}
+Path(plist).write_bytes(plistlib.dumps(job))
+PY
+plutil -lint "$plist"
+
+launchctl bootout "gui/$UID/$label" 2>/dev/null || true
+for _ in 1 2 3 4 5; do  # an old job can take a moment to go away
+  if launchctl bootstrap "gui/$UID" "$plist" 2>/dev/null; then
+    echo "Installed. Log: ~/.local/state/rt75-usage/log"
+    exit 0
+  fi
+  sleep 1
+done
+echo "launchd refused the job; see: launchctl bootstrap gui/$UID '$plist'" >&2
+exit 1

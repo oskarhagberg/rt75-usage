@@ -1,0 +1,8 @@
+#!/bin/bash
+# Removes the job. The picture stays on the keyboard.
+set -euo pipefail
+
+label=io.github.oskarhagberg.rt75-usage
+launchctl bootout "gui/$UID/$label" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/$label.plist"
+echo "Uninstalled. The log and state are still in ~/.local/state/rt75-usage"
