@@ -115,13 +115,13 @@ def should_send(view: View, state: State, now: float, interval: int = DEFAULT_MI
     )
 
 
-def _log(folder: Path, message: str) -> None:
-    """Appends to the log, unless it would only repeat the last line."""
+def _log(folder: Path, message: str, repeat: bool = False) -> None:
+    """Appends to the log. A message that only repeats the last line is left out, unless ``repeat``."""
     print(message)
     path = folder / "log"
     try:
         lines = path.read_text().splitlines() if path.exists() else []
-        if not lines or not lines[-1].endswith(f"  {message}"):
+        if repeat or not lines or not lines[-1].endswith(f"  {message}"):
             with path.open("a") as file:
                 file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}\n")
     except OSError:
@@ -179,7 +179,7 @@ def _update(folder: Path, force: bool) -> int:
         _log(folder, f"error: sent, but cannot save state: {error}")
         return 1
     week = f"{view.week.percent}%" if view.week else "-"
-    _log(folder, f"sent: session {view.session.percent}%, week {week}, corner '{view.corner}'")
+    _log(folder, f"sent: session {view.session.percent}%, week {week}, corner '{view.corner}'", repeat=True)
     return 0
 
 

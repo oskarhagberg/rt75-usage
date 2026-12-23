@@ -282,3 +282,11 @@ def test_failing_to_save_after_an_upload_is_logged(home, uploads, monkeypatch):
     assert run.main([]) == 1
     assert "disk full" in log(home)
     assert State.load(folder(home) / "state.json").failures == 1
+
+
+def test_every_upload_is_logged(home, uploads):
+    run.main([])
+    path = folder(home) / "state.json"
+    replace(State.load(path), attempt_at=0.0).save(path)
+    run.main(["--force"])
+    assert log(home).count("sent: session 40%") == 2
