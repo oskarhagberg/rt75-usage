@@ -4,8 +4,9 @@ Shows your Claude usage on the screen of an Epomaker RT75 keyboard, from a Mac.
 
 ![The screen: session 20%, week 69%, with reset times](docs/screen.png)
 
-The number in the corner is the hours left until the session resets. The bars show how much you have
-used, and their colour shows where you are heading if you carry on at the same rate:
+The bars show how much of your session and weekly limits you have used. Under each is when it resets,
+and for the session also how many hours are left. The colour shows where you are heading if you carry
+on at the same rate:
 
 | Projected usage at the reset | Colour |
 |---|---|

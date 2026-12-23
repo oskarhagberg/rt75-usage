@@ -63,7 +63,7 @@ def _bar(percent: str | None, reset: str | None, window: int, label: str, now: f
     if reset_at is not None and reset_at <= now:  # the limit has reset since the file was written
         used, reset_at = 0.0, None
     when = datetime.fromtimestamp(reset_at).strftime(label) if reset_at else "-"
-    return Bar(round(used), pace_colour(used, reset_at, window, now), f"resets {when}", reset_at)
+    return Bar(round(used), pace_colour(used, reset_at, window, now), when, reset_at)
 
 
 def _corner(session: Bar, now: float) -> str:

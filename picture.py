@@ -2,45 +2,43 @@
 
 from PIL import Image, ImageDraw, ImageFont
 
-from usage import Bar, View
+from usage import NOT_UPDATED, Bar, View
 
 SIZE = 240
-LEFT, RIGHT = 14, 226
-WHITE, NEAR_WHITE, TRACK, BRAND = (255, 255, 255), (225, 225, 225), (50, 50, 50), (222, 120, 85)
+LEFT, RIGHT = 8, 232
+WHITE, TRACK = (255, 255, 255), (95, 95, 95)
 COLOURS = {
-    "green": (90, 200, 120),
-    "yellow": (240, 200, 60),
-    "orange": (240, 140, 40),
-    "red": (230, 70, 60),
+    "green": (0, 255, 90),
+    "yellow": (255, 230, 0),
+    "orange": (255, 140, 0),
+    "red": (255, 40, 40),
 }
 
 
-def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", size, index=1 if bold else 0)
+def _text(draw: ImageDraw.ImageDraw, x: int, baseline: int, text: str, size: int) -> None:
+    font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", size, index=1)  # bold
+    draw.text((x, baseline), text, font=font, fill=WHITE, anchor="ls" if x == LEFT else "rs")
 
 
-def _draw_bar(draw: ImageDraw.ImageDraw, top: int, name: str, bar: Bar | None) -> None:
-    draw.text((LEFT, top), name, font=_font(23), fill=WHITE)
-    draw.text((RIGHT, top), f"{bar.percent}%" if bar else "-", font=_font(25, True), fill=WHITE, anchor="ra")
+def _draw_bar(draw: ImageDraw.ImageDraw, top: int, name: str, bar: Bar | None, corner: str = "") -> None:
+    percent = f"{bar.percent}%" if bar else "-"
+    _text(draw, LEFT, top + 34, name, 29)
+    _text(draw, RIGHT, top + 34, percent, 46 if len(percent) < 4 else 38)
     if bar is None:
         return
-    draw.rectangle((LEFT, top + 31, RIGHT, top + 45), fill=TRACK)
+    draw.rectangle((LEFT, top + 43, RIGHT, top + 67), fill=TRACK)
     if bar.percent > 0:
         end = LEFT + round((RIGHT - LEFT) * min(bar.percent, 100) / 100)
-        draw.rectangle((LEFT, top + 31, end, top + 45), fill=COLOURS[bar.colour])
-    draw.text((LEFT, top + 51), bar.reset_label, font=_font(22), fill=NEAR_WHITE)
+        draw.rectangle((LEFT, top + 43, end, top + 67), fill=COLOURS[bar.colour])
+    _text(draw, LEFT, top + 97, bar.reset_label, 29)
+    _text(draw, RIGHT, top + 97, corner, 22 if corner == NOT_UPDATED else 29)
 
 
 def render(view: View) -> Image.Image:
     image = Image.new("RGB", (SIZE, SIZE), "black")
     draw = ImageDraw.Draw(image)
-    draw.text((LEFT, 14), "CLAUDE", font=_font(22, True), fill=BRAND)
-    if len(view.corner) > 3:  # a message rather than hours
-        draw.text((RIGHT, 18), view.corner, font=_font(16, True), fill=WHITE, anchor="ra")
-    else:
-        draw.text((RIGHT, 12), view.corner, font=_font(24, True), fill=WHITE, anchor="ra")
-    _draw_bar(draw, 56, "Session", view.session)
-    _draw_bar(draw, 150, "Week", view.week)
+    _draw_bar(draw, 8, "Session", view.session, view.corner)
+    _draw_bar(draw, 128, "Week", view.week)
     return image
 
 

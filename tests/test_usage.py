@@ -52,9 +52,9 @@ def test_colour_without_a_known_reset(percent, colour):
 def test_labels_are_local_time(cache):
     view = load_view(cache(), NOW)
     assert view.session.percent == 20
-    assert view.session.reset_label == "resets 18:20"
+    assert view.session.reset_label == "18:20"
     assert view.week.percent == 69
-    assert view.week.reset_label == "resets Fri 06:00"
+    assert view.week.reset_label == "Fri 06:00"
 
 
 @pytest.mark.parametrize(
@@ -67,7 +67,7 @@ def test_corner_shows_whole_hours_left(cache, reset, corner):
 
 def test_passed_session_reset_shows_an_empty_session(cache):
     view = load_view(cache(UTILIZATION="80", RESETS_AT="2026-12-23T13:13:00Z"), NOW)
-    assert (view.session.percent, view.session.colour, view.session.reset_label) == (0, "green", "resets -")
+    assert (view.session.percent, view.session.colour, view.session.reset_label) == (0, "green", "-")
     assert view.session.reset_at is None
     assert view.corner == ""
 

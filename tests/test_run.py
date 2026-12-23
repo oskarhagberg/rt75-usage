@@ -12,7 +12,7 @@ from usage import Bar, View
 
 T0 = 1_800_000_000.0
 RESET = int(T0) + 9000
-VIEW = View("2h", Bar(40, "green", "resets 18:20", RESET), Bar(60, "green", "resets Fri 06:00", RESET + 86400))
+VIEW = View("2h", Bar(40, "green", "18:20", RESET), Bar(60, "green", "Fri 06:00", RESET + 86400))
 
 
 def session(**changes):
