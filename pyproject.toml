@@ -1,0 +1,18 @@
+[project]
+name = "rt75-usage"
+version = "0.1.0"
+description = "Shows Claude usage on the screen of an Epomaker RT75 keyboard"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["hidapi", "pillow"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
