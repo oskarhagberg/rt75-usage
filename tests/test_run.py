@@ -42,25 +42,41 @@ def test_interval_can_be_changed():
     assert should_send(session(percent=41), sent(), T0 + 1800, 1800)
 
 
-def test_turning_red_is_sent_at_once():
-    assert should_send(session(colour="red"), sent(), T0 + 60)
+def test_turning_red_does_not_wait_for_the_interval():
+    assert not should_send(session(colour="red"), sent(), T0 + 299)
+    assert should_send(session(colour="red"), sent(), T0 + 300)
 
 
 def test_second_red_in_the_same_window_waits():
     state = sent(session(colour="orange"), red_sent={"session": RESET})
-    assert not should_send(session(colour="red"), state, T0 + 60)
-    assert should_send(session(colour="red", reset_at=RESET + 18000), state, T0 + 60)
+    assert not should_send(session(colour="red"), state, T0 + 300)
+    assert should_send(session(colour="red", reset_at=RESET + 18000), state, T0 + 300)
 
 
 @pytest.mark.parametrize("reset_at", [RESET + 18000, None])
-def test_limit_reset_is_sent_at_once(reset_at):
-    assert should_send(session(percent=0, reset_at=reset_at), sent(), T0 + 60)
+def test_limit_reset_does_not_wait_for_the_interval(reset_at):
+    state = sent(sent_at=RESET - 240.0)
+    assert not should_send(session(percent=0, reset_at=reset_at), state, RESET + 59)
+    assert should_send(session(percent=0, reset_at=reset_at), state, RESET + 60)
 
 
-def test_nothing_is_sent_soon_after_a_failure():
-    failed = sent(failed=True)
-    assert not should_send(session(colour="red"), failed, T0 + 299)
-    assert should_send(VIEW, failed, T0 + 300)
+def test_a_drop_before_the_reset_is_an_ordinary_change():
+    other_account = session(percent=5, reset_at=RESET + 3600)
+    assert not should_send(other_account, sent(), T0 + 599)
+    assert should_send(other_account, sent(), T0 + 600)
+
+
+@pytest.mark.parametrize("failures, wait", [(1, 300), (2, 600), (3, 1200), (4, 2400), (5, 3600), (500, 3600)])
+def test_retries_back_off(failures, wait):
+    state = sent(failures=failures)
+    assert not should_send(session(colour="red"), state, T0 + wait - 1)
+    assert should_send(VIEW, state, T0 + wait)
+
+
+def test_not_updated_is_sent_only_after_several_runs():
+    old = replace(VIEW, corner="not updated")
+    assert not should_send(old, sent(stale_runs=4), T0 + 86400)
+    assert should_send(old, sent(stale_runs=5), T0 + 86400)
 
 
 def test_clock_set_back_does_not_block_updates():
@@ -68,7 +84,7 @@ def test_clock_set_back_does_not_block_updates():
 
 
 def test_state_survives_saving(tmp_path):
-    state = sent(red_sent={"session": RESET, "week": None}, failed=True)
+    state = sent(red_sent={"session": RESET, "week": None}, failures=2, stale_runs=3)
     state.save(tmp_path / "state.json")
     assert State.load(tmp_path / "state.json") == state
 
@@ -129,7 +145,7 @@ def test_sends_once_then_stays_quiet(home, uploads):
     assert run.main([]) == 0
     assert len(uploads) == 1
     state = State.load(folder(home) / "state.json")
-    assert state.view.session.percent == 40 and not state.failed
+    assert state.view.session.percent == 40 and state.failures == 0
 
 
 def test_missing_keyboard_is_not_an_attempt(home, uploads, monkeypatch):
@@ -153,7 +169,7 @@ def test_attempt_is_saved_before_the_upload(home, uploads, monkeypatch):
         run.keyboard, "upload", lambda pixels, open_device: seen.append(State.load(folder(home) / "state.json"))
     )
     run.main([])
-    assert seen[0].failed and seen[0].attempt_at > 0
+    assert seen[0].failures == 1 and seen[0].attempt_at > 0
 
 
 def test_failed_upload_is_logged_and_waits(home, uploads, monkeypatch):
@@ -214,3 +230,55 @@ def test_force_resends_but_not_within_five_minutes(home, uploads):
 def test_preview_only_draws(home, uploads, tmp_path):
     assert run.main(["--preview", str(tmp_path / "p.png")]) == 0
     assert (tmp_path / "p.png").exists() and uploads == []
+
+
+def make_usage_old(home):
+    path = home / ".claude/.statusline-usage-cache"
+    path.write_text(path.read_text().replace(f"TIMESTAMP={int(time.time())}", f"TIMESTAMP={int(time.time()) - 7200}"))
+
+
+def test_waking_up_with_an_old_file_waits_for_the_app(home, uploads):
+    make_usage_old(home)
+    for _ in range(4):
+        run.main([])
+    assert uploads == []
+    write_usage(home, 41)
+    run.main([])
+    assert len(uploads) == 1
+    assert State.load(folder(home) / "state.json").stale_runs == 0
+
+
+def test_file_that_stays_old_is_shown_once(home, uploads):
+    make_usage_old(home)
+    for _ in range(12):
+        run.main([])
+    assert len(uploads) == 1
+
+
+def test_every_failure_is_logged_with_the_next_try(home, uploads, monkeypatch):
+    def unplugged(pixels, open_device):
+        raise KeyboardError("lost the keyboard")
+
+    monkeypatch.setattr(run.keyboard, "upload", unplugged)
+    path = folder(home) / "state.json"
+    run.main([])
+    state = State.load(path)
+    replace(state, attempt_at=state.attempt_at - 300).save(path)
+    run.main([])
+    assert "next try in 5 minutes" in log(home)
+    assert "next try in 10 minutes" in log(home)
+
+
+def test_failing_to_save_after_an_upload_is_logged(home, uploads, monkeypatch):
+    save, calls = State.save, []
+
+    def second_fails(self, path):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        save(self, path)
+
+    monkeypatch.setattr(State, "save", second_fails)
+    assert run.main([]) == 1
+    assert "disk full" in log(home)
+    assert State.load(folder(home) / "state.json").failures == 1

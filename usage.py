@@ -8,6 +8,7 @@ from pathlib import Path
 SESSION = 5 * 3600
 WEEK = 7 * 24 * 3600
 STALE_AFTER = 3600
+NOT_UPDATED = "not updated"
 
 
 @dataclass(frozen=True)
@@ -87,4 +88,4 @@ def load_view(path: Path, now: float) -> View | None:
     if session is None:
         return None
     week = _bar(values.get("WEEKLY_UTILIZATION"), values.get("WEEKLY_RESETS_AT"), WEEK, "%a %H:%M", now)
-    return View("not updated" if stale else _corner(session, now), session, week)
+    return View(NOT_UPDATED if stale else _corner(session, now), session, week)

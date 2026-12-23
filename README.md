@@ -35,16 +35,22 @@ cd rt75-usage
 
 Then make it the default page: go to it with **Fn + PgUp / PgDn** and press **Fn + End**.
 
-The job runs from this folder, so run `./install` again if you move it. `./uninstall` removes the job.
+The job runs from this folder, so run `./install` again if you move it. Don't put it in Documents,
+Desktop or Downloads: macOS may stop background jobs from reading those. `./uninstall` removes the job.
 
-If the log says the keyboard can't be opened, allow access under System Settings > Privacy &
-Security > Input Monitoring.
+## If nothing happens
+
+- **The log is empty:** no RT75 was found. Check that it is connected by USB cable.
+- **The keyboard can't be opened:** allow access under System Settings > Privacy & Security > Input
+  Monitoring.
+- **The screen says "not updated":** the Claude Usage app hasn't written new numbers for over an hour.
 
 ## Update interval and flash wear
 
 Every upload writes to the keyboard's flash memory, which wears out. The job runs every minute, but
-only sends when something on the screen would change, and at most every 10 minutes. A bar turning red
-or a limit resetting is sent at once.
+only sends when something on the screen would change, and normally at most every 10 minutes. A bar
+turning red or a limit resetting doesn't wait for that, but two uploads are always at least 5 minutes
+apart. If uploads fail, the script waits longer each time, up to an hour.
 
 To change the interval, create `~/.config/rt75-usage/config.toml`:
 
@@ -52,7 +58,7 @@ To change the interval, create `~/.config/rt75-usage/config.toml`:
 interval_minutes = 10   # 5 or more
 ```
 
-Worst case, if something changes at every opportunity:
+If something changes at every opportunity, not counting the few early updates:
 
 | Interval | 8 hours a day | 24 hours a day |
 |---|---|---|

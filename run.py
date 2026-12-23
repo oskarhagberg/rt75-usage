@@ -17,11 +17,13 @@ from pathlib import Path
 
 import keyboard
 from picture import encode, render
-from usage import Bar, View, load_view
+from usage import NOT_UPDATED, Bar, View, load_view
 
 DEFAULT_MINUTES = 10
 MINIMUM_MINUTES = 5
-RETRY_AFTER = 300
+SPACING = 300  # between any two uploads, however urgent
+LONGEST_WAIT = 3600  # between tries when uploads keep failing
+STALE_RUNS = 5  # after waking, give the Claude Usage app this many minutes to catch up
 
 
 class ConfigError(Exception):
@@ -48,7 +50,8 @@ class State:
     view: View | None = None  # what the keyboard shows
     sent_at: float = 0.0
     attempt_at: float = 0.0
-    failed: bool = False
+    failures: int = 0  # in a row
+    stale_runs: int = 0  # in a row, with an old usage file
     red_sent: dict[str, int | None] = field(default_factory=dict)  # bar -> the reset it turned red before
 
     @classmethod
@@ -60,7 +63,12 @@ class State:
                 bars = {name: Bar(**view[name]) if view[name] else None for name in ("session", "week")}
                 view = View(view["corner"], **bars)
             return cls(
-                view, float(data["sent_at"]), float(data["attempt_at"]), bool(data["failed"]), dict(data["red_sent"])
+                view,
+                float(data["sent_at"]),
+                float(data["attempt_at"]),
+                int(data["failures"]),
+                int(data["stale_runs"]),
+                dict(data["red_sent"]),
             )
         except (OSError, ValueError, KeyError, TypeError):
             return cls()
@@ -75,26 +83,35 @@ def _since(then: float, now: float) -> float:
     return now - then if now >= then else math.inf  # the clock was set back
 
 
-def _is_urgent(name: str, old: Bar | None, new: Bar | None, state: State) -> bool:
+def _retry_wait(failures: int) -> int:
+    return min(SPACING * 2 ** min(failures - 1, 10), LONGEST_WAIT)
+
+
+def _is_urgent(name: str, old: Bar | None, new: Bar | None, state: State, now: float) -> bool:
     if old is None or new is None:
         return False
-    was_reset = new.percent < old.percent and new.reset_at != old.reset_at
+    was_reset = new.percent < old.percent and old.reset_at is not None and old.reset_at <= now
     already_sent = name in state.red_sent and state.red_sent[name] == new.reset_at
     turned_red = new.colour == "red" and old.colour != "red" and not already_sent
     return was_reset or turned_red
 
 
 def should_send(view: View, state: State, now: float, interval: int = DEFAULT_MINUTES * 60) -> bool:
-    if state.failed:
-        return _since(state.attempt_at, now) >= RETRY_AFTER
+    if view.corner == NOT_UPDATED and state.stale_runs < STALE_RUNS:
+        return False
+    if state.failures:
+        return _since(state.attempt_at, now) >= _retry_wait(state.failures)
     if state.view is None:
         return True
     if view == state.view:
         return False
-    if _since(state.sent_at, now) >= interval:
-        return True
-    return _is_urgent("session", state.view.session, view.session, state) or _is_urgent(
-        "week", state.view.week, view.week, state
+    elapsed = _since(state.sent_at, now)
+    if elapsed < SPACING:
+        return False
+    return (
+        elapsed >= interval
+        or _is_urgent("session", state.view.session, view.session, state, now)
+        or _is_urgent("week", state.view.week, view.week, state, now)
     )
 
 
@@ -122,8 +139,17 @@ def _update(folder: Path, force: bool) -> int:
     if view is None:
         _log(folder, "no usage to show: is the Claude Usage app running?")
         return 0
-    state = State.load(folder / "state.json")
-    forced = force and _since(state.attempt_at, now) >= RETRY_AFTER
+    file = folder / "state.json"
+    state = State.load(file)
+    stale_runs = min(state.stale_runs + 1, STALE_RUNS) if view.corner == NOT_UPDATED else 0
+    if stale_runs != state.stale_runs:
+        state = replace(state, stale_runs=stale_runs)
+        try:
+            state.save(file)
+        except OSError as error:
+            _log(folder, f"error: cannot save state, so nothing was sent: {error}")
+            return 1
+    forced = force and _since(state.attempt_at, now) >= SPACING
     if not forced and not should_send(view, state, now, interval):
         return 0
     path = keyboard.find()
@@ -131,21 +157,27 @@ def _update(folder: Path, force: bool) -> int:
         return 0
 
     pixels = encode(render(view))
-    # Recorded as failed until it has succeeded. If this can't be saved, sending would
+    # Counted as a failure until it has succeeded. If this can't be saved, sending would
     # repeat every minute, so don't send.
-    attempt = replace(state, attempt_at=now, failed=True)
+    attempt = replace(state, attempt_at=now, failures=state.failures + 1)
     try:
-        attempt.save(folder / "state.json")
+        attempt.save(file)
     except OSError as error:
         _log(folder, f"error: cannot save state, so nothing was sent: {error}")
         return 1
     try:
         keyboard.upload(pixels, lambda: keyboard.open_path(path))
     except keyboard.KeyboardError as error:
-        _log(folder, f"error: {error}")
+        minutes = _retry_wait(attempt.failures) // 60
+        _log(folder, f"error: {error}; try {attempt.failures} failed, next try in {minutes} minutes")
         return 1
-    red = {name: bar.reset_at for name, bar in (("session", view.session), ("week", view.week)) if bar and bar.colour == "red"}
-    State(view, now, now, False, {**state.red_sent, **red}).save(folder / "state.json")
+    bars = {"session": view.session, "week": view.week}
+    red = {name: bar.reset_at for name, bar in bars.items() if bar and bar.colour == "red"}
+    try:
+        State(view, now, now, 0, stale_runs, {**state.red_sent, **red}).save(file)
+    except OSError as error:
+        _log(folder, f"error: sent, but cannot save state: {error}")
+        return 1
     week = f"{view.week.percent}%" if view.week else "-"
     _log(folder, f"sent: session {view.session.percent}%, week {week}, corner '{view.corner}'")
     return 0
