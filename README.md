@@ -87,6 +87,11 @@ Tested on one RT75 with firmware 1.06. Before each upload the script checks that
 is an RT75, because other Epomaker models share its USB ID. It only knows three commands: identify,
 prepare a picture and send pixels. This is an unofficial project; use it at your own risk.
 
+## Making it better
+
+Most of the limits above come from having to upload a whole picture for every update. Here is
+[an idea for how Epomaker could fix that](docs/live-screens.md).
+
 ## Credits
 
 The USB protocol was worked out by
